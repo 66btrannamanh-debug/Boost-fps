@@ -21,8 +21,23 @@ public class SuperBoostConfig {
     // ---- Bật/tắt chung ----
     public boolean enabled = true;
 
+    // ---- Boost cứng: ép cài đặt nhẹ ngay khi vào thế giới, trả lại khi thoát ----
+    // (tắt mây, tắt bóng entity, particle tối thiểu, mở khoá giới hạn FPS, tắt VSync)
+    public boolean hardBoost = true;
+
+    // ---- MAX FPS: ép cấu hình thấp ngay khi vào thế giới (render/sim distance, entity distance, biome blend) ----
+    public boolean maxFpsMode = true;
+    /** Trần render distance trong chế độ MAX FPS */
+    public int maxModeRenderDistance = 6;
+    /** Trần simulation distance trong chế độ MAX FPS */
+    public int maxModeSimulationDistance = 5;
+    /** Trần khoảng cách vẽ entity trong chế độ MAX FPS (block) */
+    public int maxModeEntityCullDistance = 40;
+    /** Item rơi / orb kinh nghiệm xa hơn số block này thì không vẽ */
+    public int itemCullDistance = 24;
+
     // ---- Tự chỉnh chất lượng theo FPS ----
-    public int targetFps = 90;
+    public int targetFps = 150;
     /** Giảm khi FPS < targetFps * lowThreshold */
     public double lowThreshold = 0.8;
     /** Tăng lại khi FPS > targetFps * highThreshold */
@@ -85,6 +100,10 @@ public class SuperBoostConfig {
         minRenderDistance = Math.max(2, minRenderDistance);
         checkIntervalTicks = Math.max(20, checkIntervalTicks);
         entityCullDistance = Math.max(16, entityCullDistance);
+        maxModeRenderDistance = Math.max(2, maxModeRenderDistance);
+        maxModeSimulationDistance = Math.max(5, maxModeSimulationDistance); // vanilla tối thiểu 5
+        maxModeEntityCullDistance = Math.max(16, maxModeEntityCullDistance);
+        itemCullDistance = Math.max(8, itemCullDistance);
         lowThreshold = Math.min(Math.max(lowThreshold, 0.1), 1.0);
         highThreshold = Math.max(highThreshold, 1.05);
         particleDropWhenLow = Math.min(Math.max(particleDropWhenLow, 0.0), 1.0);
