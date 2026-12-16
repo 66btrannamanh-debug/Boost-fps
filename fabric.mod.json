@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "superboost",
+  "version": "${version}",
+  "name": "SuperBoost",
+  "description": "Mod tăng FPS: tự chỉnh chất lượng theo FPS, culling entity xa, giới hạn particle, bảo vệ bộ nhớ.",
+  "authors": ["Bạn"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.example.superboost.SuperBoostClient"]
+  },
+  "mixins": [
+    {
+      "config": "superboost.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.17.3",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
