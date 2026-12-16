@@ -1,14 +1,16 @@
 package com.example.superboost;
 
+import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.ParticleStatus;
 
 /**
- * Bộ điều khiển chất lượng thích ứng.
+ * Bộ điều khiển chất lượng.
  *
- * Khi FPS thấp: giảm render distance trước. Nếu đã chạm mức tối thiểu mà vẫn thấp,
- * giảm tiếp các tuỳ chọn phụ theo 3 bậc (entity distance, simulation distance, biome blend).
- * Khi FPS dư: khôi phục ngược lại theo thứ tự.
+ * 1) Boost cứng: tắt mây/bóng, particle tối thiểu, mở khoá FPS, tắt VSync.
+ * 2) MAX FPS: ép sẵn render/simulation/entity distance và biome blend xuống thấp.
+ * 3) Thích ứng: FPS thấp thì giảm tiếp (render distance, rồi 3 bậc phụ), FPS dư thì khôi phục dần.
  * Thoát thế giới thì trả lại đúng các giá trị gốc của người chơi.
  */
 public final class QualityController {
@@ -17,6 +19,8 @@ public final class QualityController {
     // Trạng thái hiện tại (đọc bởi mixin, nên để volatile)
     public static volatile int lastFps = 0;
     public static volatile double particleDropChance = 0.0;
+    /** Hệ số thu nhỏ khoảng cách culling: 1.0 bình thường, nhỏ hơn khi FPS thấp */
+    public static volatile double cullScale = 1.0;
 
     private static int tickCounter = 0;
     private static boolean memoryWarned = false;
@@ -29,27 +33,47 @@ public final class QualityController {
     private static int origBlend;
     private static int extraLevel = 0; // 0..3
 
+    // Giá trị nền (sau khi áp MAX FPS nếu bật)
+    private static double baseEntityScale;
+    private static int baseSimDistance;
+    private static int baseBlend;
+
+    // Giá trị gốc cho Boost cứng
+    private static CloudStatus origClouds;
+    private static boolean origShadows;
+    private static ParticleStatus origParticles;
+    private static int origFpsLimit;
+    private static boolean origVsync;
+    private static boolean hardApplied = false;
+    private static boolean baseApplied = false;
+
     public static void onJoin(Minecraft mc) {
         capture(mc.options);
         tickCounter = 0;
         extraLevel = 0;
         memoryWarned = false;
+        applyHard(mc.options);
     }
 
     public static void onDisconnect(Minecraft mc) {
+        restoreHard(mc.options);
         restoreAll(mc.options);
         captured = false;
+        baseApplied = false;
         lastFps = 0;
         particleDropChance = 0.0;
+        cullScale = 1.0;
     }
 
     public static void onTick(Minecraft mc) {
         SuperBoostConfig cfg = SuperBoostConfig.get();
         if (!cfg.enabled || mc.level == null || mc.player == null) {
             particleDropChance = 0.0;
+            cullScale = 1.0;
             return;
         }
         if (!captured) capture(mc.options);
+        applyHard(mc.options);
         if (++tickCounter < cfg.checkIntervalTicks) return;
         tickCounter = 0;
 
@@ -85,9 +109,13 @@ public final class QualityController {
             particleDropChance = 0.0;
         }
 
+        // Thu hẹp khoảng cách culling khi FPS thấp
+        cullScale = veryLow ? 0.5 : (low ? 0.75 : 1.0);
+
         Options o = mc.options;
         int minRd = cfg.minRenderDistance;
         int maxRd = cfg.maxRenderDistance > 0 ? cfg.maxRenderDistance : origRenderDistance;
+        if (cfg.maxFpsMode) maxRd = Math.min(maxRd, cfg.maxModeRenderDistance);
         maxRd = Math.max(maxRd, minRd);
         int rd = o.renderDistance().get();
 
@@ -110,6 +138,47 @@ public final class QualityController {
         }
     }
 
+    /** Boost cứng + MAX FPS: áp một lần khi vào thế giới. */
+    private static void applyHard(Options o) {
+        SuperBoostConfig cfg = SuperBoostConfig.get();
+        if (!cfg.enabled) return;
+
+        if (cfg.hardBoost && !hardApplied) {
+            origClouds = o.cloudStatus().get();
+            origShadows = o.entityShadows().get();
+            origParticles = o.particles().get();
+            origFpsLimit = o.framerateLimit().get();
+            origVsync = o.enableVsync().get();
+            hardApplied = true;
+
+            o.cloudStatus().set(CloudStatus.OFF);
+            o.entityShadows().set(false);
+            o.particles().set(ParticleStatus.MINIMAL);
+            o.framerateLimit().set(260); // 260 = không giới hạn
+            o.enableVsync().set(false);
+            SuperBoostClient.LOGGER.info("Boost cứng: tắt mây/bóng, particle tối thiểu, mở khoá FPS, tắt VSync");
+        }
+
+        if (cfg.maxFpsMode && !baseApplied) {
+            baseApplied = true;
+            int cap = Math.min(origRenderDistance, cfg.maxModeRenderDistance);
+            if (o.renderDistance().get() > cap) o.renderDistance().set(cap);
+            applyExtras(o);
+            SuperBoostClient.LOGGER.info("MAX FPS: render={} sim={} entityScale={} blend={}",
+                    o.renderDistance().get(), baseSimDistance, baseEntityScale, baseBlend);
+        }
+    }
+
+    private static void restoreHard(Options o) {
+        if (!hardApplied) return;
+        o.cloudStatus().set(origClouds);
+        o.entityShadows().set(origShadows);
+        o.particles().set(origParticles);
+        o.framerateLimit().set(origFpsLimit);
+        o.enableVsync().set(origVsync);
+        hardApplied = false;
+    }
+
     private static void setRenderDistance(Options o, int value, int fps) {
         int cur = o.renderDistance().get();
         o.renderDistance().set(value);
@@ -117,26 +186,32 @@ public final class QualityController {
     }
 
     private static void capture(Options o) {
+        SuperBoostConfig cfg = SuperBoostConfig.get();
         origRenderDistance = o.renderDistance().get();
         origEntityScale = o.entityDistanceScaling().get();
         origSimDistance = o.simulationDistance().get();
         origBlend = o.biomeBlendRadius().get();
+
+        boolean mx = cfg.maxFpsMode;
+        baseEntityScale = mx ? Math.min(origEntityScale, 0.5) : origEntityScale;
+        baseSimDistance = mx ? Math.min(origSimDistance, cfg.maxModeSimulationDistance) : origSimDistance;
+        baseBlend = mx ? 0 : origBlend;
         captured = true;
     }
 
+    /** Áp giá trị nền (MAX FPS) cộng thêm các bậc phụ theo extraLevel. */
     private static void applyExtras(Options o) {
-        // bậc 1: entity distance <= 0.5
-        o.entityDistanceScaling().set(extraLevel >= 1 ? Math.min(origEntityScale, 0.5) : origEntityScale);
-        // bậc 2: simulation distance <= 6
-        o.simulationDistance().set(extraLevel >= 2 ? Math.min(origSimDistance, 6) : origSimDistance);
-        // bậc 3: tắt biome blend
-        o.biomeBlendRadius().set(extraLevel >= 3 ? 0 : origBlend);
+        o.entityDistanceScaling().set(extraLevel >= 1 ? Math.min(baseEntityScale, 0.5) : baseEntityScale);
+        o.simulationDistance().set(extraLevel >= 2 ? Math.min(baseSimDistance, 5) : baseSimDistance);
+        o.biomeBlendRadius().set(extraLevel >= 3 ? 0 : baseBlend);
     }
 
     private static void restoreAll(Options o) {
         if (!captured) return;
         extraLevel = 0;
-        applyExtras(o);
+        o.entityDistanceScaling().set(origEntityScale);
+        o.simulationDistance().set(origSimDistance);
+        o.biomeBlendRadius().set(origBlend);
         o.renderDistance().set(origRenderDistance);
     }
 
@@ -149,9 +224,9 @@ public final class QualityController {
     // ---- Dùng cho lệnh /superboost status ----
     public static String status(Minecraft mc) {
         Options o = mc.options;
-        return String.format("FPS=%d | render=%d | entityScale=%.2f | sim=%d | blend=%d | bậc phụ=%d | bỏ particle=%.0f%% | heap=%d%%",
+        return String.format("FPS=%d | render=%d | entityScale=%.2f | sim=%d | blend=%d | bậc phụ=%d | cull=%.0f%% | bỏ particle=%.0f%% | heap=%d%%",
                 mc.getFps(), o.renderDistance().get(), o.entityDistanceScaling().get(),
                 o.simulationDistance().get(), o.biomeBlendRadius().get(), extraLevel,
-                particleDropChance * 100.0, memoryPercent());
+                cullScale * 100.0, particleDropChance * 100.0, memoryPercent());
     }
 }
