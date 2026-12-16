@@ -24,6 +24,8 @@ public class SuperBoostConfig {
     // ---- Boost cứng: ép cài đặt nhẹ ngay khi vào thế giới, trả lại khi thoát ----
     // (tắt mây, tắt bóng entity, particle tối thiểu, mở khoá giới hạn FPS, tắt VSync)
     public boolean hardBoost = true;
+    /** Trong Boost cứng: đồ họa Fast + tắt smooth lighting (ambient occlusion) */
+    public boolean fastGraphics = true;
 
     // ---- MAX FPS: ép cấu hình thấp ngay khi vào thế giới (render/sim distance, entity distance, biome blend) ----
     public boolean maxFpsMode = true;
