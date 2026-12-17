@@ -1,7 +1,6 @@
 package com.example.superboost;
 
 import net.minecraft.client.CloudStatus;
-import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.server.level.ParticleStatus;
@@ -45,7 +44,6 @@ public final class QualityController {
     private static ParticleStatus origParticles;
     private static int origFpsLimit;
     private static boolean origVsync;
-    private static GraphicsStatus origGraphics;
     private static boolean origAo;
     private static boolean hardApplied = false;
     private static boolean baseApplied = false;
@@ -152,12 +150,10 @@ public final class QualityController {
             origParticles = o.particles().get();
             origFpsLimit = o.framerateLimit().get();
             origVsync = o.enableVsync().get();
-            origGraphics = o.graphicsMode().get();
             origAo = o.ambientOcclusion().get();
             hardApplied = true;
 
             if (cfg.fastGraphics) {
-                o.graphicsMode().set(GraphicsStatus.FAST);
                 o.ambientOcclusion().set(false);
             }
             o.cloudStatus().set(CloudStatus.OFF);
@@ -185,7 +181,6 @@ public final class QualityController {
         o.particles().set(origParticles);
         o.framerateLimit().set(origFpsLimit);
         o.enableVsync().set(origVsync);
-        o.graphicsMode().set(origGraphics);
         o.ambientOcclusion().set(origAo);
         hardApplied = false;
     }
